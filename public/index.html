@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Örümcek Ruleti - 2-4 oyunculu online gerilimli parti oyunu. Bardakların altına örümceklerini gizle ve son ayakta kalan sen ol!">
+  <title>Örümcek Ruleti | Sikhaz Games</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Creepster&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- 3D Sahne Container'ı -->
+  <div id="three-container" style="position: fixed; inset: 0; z-index: 0; display: none;"></div>
+
+  <!-- ====== EKRAN 1: LOBİ ====== -->
+  <div id="screen-lobby" class="screen active">
+    <div class="lobby-container">
+      <div class="logo-section">
+        <div class="spider-logo">🕷️</div>
+        <h1 id="game-title">ÖRÜMCEK RULETİ</h1>
+        <p class="subtitle">Son ayakta kalan kazanır...</p>
+      </div>
+
+      <div class="lobby-card">
+        <div class="input-group">
+          <label for="player-name">Oyuncu Adın</label>
+          <input type="text" id="player-name" placeholder="Adını gir..." maxlength="16" autocomplete="off">
+        </div>
+
+        <div class="lobby-buttons">
+          <button id="btn-create-room" class="btn btn-primary">
+            <span class="btn-icon">🏠</span>
+            Oda Oluştur
+          </button>
+          
+          <div class="divider"><span>veya</span></div>
+
+          <div class="join-section">
+            <input type="text" id="room-code-input" placeholder="Oda Kodu" maxlength="6" autocomplete="off" style="text-transform: uppercase;">
+            <button id="btn-join-room" class="btn btn-secondary">
+              <span class="btn-icon">🚪</span>
+              Katıl
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div id="lobby-error" class="error-msg hidden"></div>
+    </div>
+  </div>
+
+  <!-- ====== EKRAN 2: BEKLEME ODASI ====== -->
+  <div id="screen-waiting" class="screen">
+    <div class="waiting-container">
+      <div class="room-header">
+        <h2>Bekleme Odası</h2>
+        <div class="room-code-display">
+          <span class="room-code-label">Oda Kodu:</span>
+          <span id="display-room-code" class="room-code-value">------</span>
+          <button id="btn-copy-code" class="btn-icon-only" title="Kodu Kopyala">📋</button>
+        </div>
+      </div>
+
+      <div id="player-list" class="player-list">
+        <!-- Dinamik olarak doldurulacak -->
+      </div>
+
+      <div class="waiting-footer">
+        <p class="waiting-hint">En az 2, en fazla 4 oyuncu gerekli</p>
+        <button id="btn-start-game" class="btn btn-primary btn-large hidden">
+          <span class="btn-icon">🎮</span>
+          Oyunu Başlat
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====== EKRAN 3: ÖRÜMCEK YERLEŞTİRME ====== -->
+  <div id="screen-placing" class="screen">
+    <div class="placing-container">
+      <div class="placing-header">
+        <h2>🕷️ Örümceklerini Yerleştir</h2>
+        <p class="placing-info">3 bardağın altına örümceklerini gizle. <span id="placed-count">0</span>/3 yerleştirildi</p>
+      </div>
+
+      <div class="board-wrapper" style="visibility: hidden;">
+        <!-- 3D motor arka planda çizeceği için HTML board gizlendi -->
+      </div>
+
+      <div id="placement-progress" class="placement-progress">
+        <!-- Diğer oyuncuların hazırlık durumu -->
+      </div>
+
+      <!-- Flash overlay -->
+      <div id="flash-overlay" class="flash-overlay hidden"></div>
+    </div>
+  </div>
+
+
+
+  <!-- ====== EKRAN 5: OYUN TAHTASI ====== -->
+  <div id="screen-game" class="screen">
+    <div class="game-container">
+      <!-- Oyuncu panelleri (üst bar) -->
+      <div id="players-bar" class="players-bar">
+        <!-- Dinamik -->
+      </div>
+
+      <!-- Tur bilgisi -->
+      <div id="turn-info" class="turn-info">
+        <span id="turn-player-name">---</span>
+        <span class="turn-label">oynuyor</span>
+        <div id="turn-direction-indicator" class="turn-direction">→</div>
+      </div>
+
+      <!-- Bardak tahtası -->
+      <div class="board-wrapper" style="visibility: hidden;">
+        <!-- 3D motor arka planda çizeceği için HTML board gizlendi -->
+      </div>
+
+      <!-- Alt aksiyon bar -->
+      <div id="action-bar" class="action-bar">
+        <button id="btn-draw-card" class="btn btn-card hidden">
+          <img src="assets/card-back.png" alt="Kart" class="card-img">
+          <span>Kart Çek</span>
+        </button>
+        <div id="action-info" class="action-info"></div>
+      </div>
+
+      <!-- Kart gösterim modal -->
+      <div id="card-modal" class="card-modal hidden">
+        <div class="card-modal-content">
+          <div class="card-face">
+            <span id="card-emoji" class="card-emoji"></span>
+            <h3 id="card-name" class="card-name"></h3>
+            <p id="card-effect" class="card-effect"></p>
+          </div>
+          <button id="btn-close-card" class="btn btn-small">Tamam</button>
+        </div>
+      </div>
+
+      <!-- Scan overlay (3x3 tarama seçimi) -->
+      <div id="scan-overlay-text" class="scan-overlay-text hidden">
+        Taramak istediğin bardağa tıkla (3×3 alan)
+      </div>
+
+      <!-- Oyuncu Seçim Modalı (Başkası İçin Seç kartı) -->
+      <div id="player-pick-modal" class="player-pick-modal hidden">
+        <div class="player-pick-content">
+          <h3 class="player-pick-title">🎯 Kimin için bardak açacaksın?</h3>
+          <div id="player-pick-list" class="player-pick-list">
+            <!-- Dinamik olarak doldurulacak -->
+          </div>
+        </div>
+      </div>
+
+      <!-- Seçim Overlay (Bardak / Kart) -->
+      <div id="choice-overlay" class="choice-overlay hidden">
+        <div id="choice-spectator-label" class="choice-spectator-label hidden"></div>
+        <div class="choice-options">
+          <div class="choice-option slide-from-left" id="choice-cup">
+            <div class="choice-option-visual">
+              <img src="assets/cup.png" alt="Bardak" style="filter: drop-shadow(0 10px 20px rgba(0,0,0,0.8));">
+            </div>
+            <button class="choice-btn" id="btn-choice-cup">BARDAK AÇ</button>
+          </div>
+          <span class="choice-or fade-in-delay">VEYA</span>
+          <div class="choice-option slide-from-right" id="choice-card">
+            <div class="choice-option-visual">
+              <img src="assets/card-back.png" alt="Ambalaj">
+            </div>
+            <button class="choice-btn" id="btn-choice-card">AMBALAJ AÇ</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Turn Announcement Overlay -->
+      <div id="turn-announcement-overlay" class="turn-announcement-overlay hidden">
+        <h1 id="turn-announcement-text" class="turn-announcement-text">SIRA AHMET'TE</h1>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====== EKRAN 5: SONUÇ ====== -->
+  <div id="screen-gameover" class="screen">
+    <div class="gameover-container">
+      <div class="trophy">🏆</div>
+      <h2 id="winner-text">Kazanan!</h2>
+      <p id="winner-name" class="winner-name">---</p>
+      <div id="confetti-container" class="confetti-container"></div>
+      <button id="btn-play-again" class="btn btn-primary btn-large">
+        <span class="btn-icon">🔄</span>
+        Tekrar Oyna
+      </button>
+    </div>
+  </div>
+
+  <!-- ====== GENEL BİLDİRİM (TOAST) ====== -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="game3d.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
