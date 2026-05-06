@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Creepster&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
   <!-- 3D Sahne Container'ı -->
@@ -59,7 +59,8 @@
         <h2>Bekleme Odası</h2>
         <div class="room-code-display">
           <span class="room-code-label">Oda Kodu:</span>
-          <span id="display-room-code" class="room-code-value">------</span>
+          <span id="display-room-code" class="room-code-value">******</span>
+          <button id="btn-toggle-code" class="btn-icon-only" title="Kodu Göster/Gizle">👁️‍🗨️</button>
           <button id="btn-copy-code" class="btn-icon-only" title="Kodu Kopyala">📋</button>
         </div>
       </div>
@@ -70,10 +71,20 @@
 
       <div class="waiting-footer">
         <p class="waiting-hint">En az 2, en fazla 4 oyuncu gerekli</p>
-        <button id="btn-start-game" class="btn btn-primary btn-large hidden">
-          <span class="btn-icon">🎮</span>
-          Oyunu Başlat
-        </button>
+        <div class="waiting-footer-buttons">
+          <button id="btn-open-voice-modal" class="btn btn-secondary btn-large">
+            <span class="btn-icon">🎙️</span>
+            Sesini Kaydet
+          </button>
+          <button id="btn-start-game" class="btn btn-primary btn-large hidden">
+            <span class="btn-icon">🎮</span>
+            Oyunu Başlat
+          </button>
+          <button id="btn-leave-room" class="btn btn-leave">
+            <span class="btn-icon">🚪</span>
+            Lobiden Ayrıl
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -139,6 +150,7 @@
             <p id="card-effect" class="card-effect"></p>
           </div>
           <button id="btn-close-card" class="btn btn-small">Tamam</button>
+          <div id="card-wait-label" class="card-wait-label hidden">⏳ Oyuncu onaylıyor...</div>
         </div>
       </div>
 
@@ -173,6 +185,7 @@
               <img src="assets/card-back.png" alt="Ambalaj">
             </div>
             <button class="choice-btn" id="btn-choice-card">AMBALAJ AÇ</button>
+            <div id="good-card-chance" class="good-card-chance">İyi kart şansı: <span id="good-chance-value" class="chance-value">%52</span></div>
           </div>
         </div>
       </div>
@@ -198,11 +211,69 @@
     </div>
   </div>
 
+  <!-- ====== SES KAYIT MODALI ====== -->
+  <div id="voice-record-modal" class="card-modal hidden">
+    <div class="card-modal-content" style="max-width: 400px;">
+      <h3 class="card-name">🎙️ Örümcek Sesini Kaydet</h3>
+      <p class="card-effect">Senin örümceğini bulan kişi bu sesi duyacak!</p>
+      
+      <div class="input-group" style="margin-top: 15px;">
+        <label>Mikrofon:</label>
+        <select id="mic-select" class="form-control" style="width: 100%; padding: 10px; background: #333; color: white; border: 1px solid #555; border-radius: 5px;">
+          <option value="default">Varsayılan Mikrofon</option>
+        </select>
+      </div>
+
+      <div class="input-group" style="margin-top: 15px;">
+        <label>Ses Efekti:</label>
+        <select id="voice-filter-select" class="form-control" style="width: 100%; padding: 10px; background: #333; color: white; border: 1px solid #555; border-radius: 5px;">
+          <option value="normal">👤 Normal</option>
+          <option value="high">🐿️ İnce Ses (Çipmunk)</option>
+          <option value="deep">👹 Kalın Ses (Canavar)</option>
+          <option value="robot">🤖 Robotik</option>
+          <option value="echo">⛰️ Yankılı</option>
+          <option value="fast">⏩ Hızlı</option>
+        </select>
+      </div>
+
+      <div class="voice-controls" style="margin: 20px 0; display: flex; flex-direction: column; gap: 10px;">
+        <button id="btn-record-voice" class="btn btn-primary">🔴 Kayda Başla (1.5sn)</button>
+        <div id="record-progress-container" class="hidden" style="width: 100%; height: 10px; background: #555; border-radius: 5px; overflow: hidden; margin-top: 5px;">
+          <div id="record-progress-bar" style="width: 100%; height: 100%; background: #00ff88; transition: width 0.1s linear;"></div>
+        </div>
+      </div>
+
+      <div id="voice-preview-section" class="hidden">
+        <button id="btn-play-voice" class="btn btn-secondary" style="width: 100%; margin-bottom: 10px;">▶️ Dinle</button>
+        <button id="btn-save-voice" class="btn btn-primary" style="width: 100%; background: #00ff88; color: #000;">✅ Sesi Kaydet</button>
+      </div>
+
+      <button id="btn-close-voice-modal" class="btn btn-small" style="margin-top: 15px;">İptal</button>
+    </div>
+  </div>
+
+  <!-- ====== EKSİK SES UYARI MODALI ====== -->
+  <div id="missing-voice-modal" class="card-modal hidden">
+    <div class="card-modal-content">
+      <h3 class="card-name" style="color: #ffaa00;">⚠️ Sesler Eksik!</h3>
+      <p id="missing-voice-text" class="card-effect"></p>
+      <div style="display: flex; gap: 10px; margin-top: 20px; justify-content: center;">
+        <button id="btn-confirm-start" class="btn btn-primary">Yine de Başlat</button>
+        <button id="btn-cancel-start" class="btn btn-secondary">Geri Dön</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====== JUMPSCARE OVERLAY ====== -->
+  <div id="jumpscare-overlay" class="jumpscare-overlay hidden">
+    <img src="assets/spider.png" alt="Spider" class="jumpscare-spider-img">
+  </div>
+
   <!-- ====== GENEL BİLDİRİM (TOAST) ====== -->
   <div id="toast-container" class="toast-container"></div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="game3d.js"></script>
-  <script src="app.js"></script>
+  <script src="game3d.js?v=6"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>

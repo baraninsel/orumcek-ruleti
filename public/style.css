@@ -41,6 +41,12 @@ body::before {
 
 .screen { display: none; width: 100%; height: 100vh; position: absolute; top: 0; left: 0; z-index: 10; pointer-events: auto; }
 .screen.active { display: flex; align-items: center; justify-content: center; animation: fadeIn 0.5s ease; }
+#screen-gameover.active { animation: bgFadeToBlack 3s ease forwards !important; }
+
+@keyframes bgFadeToBlack {
+  0% { background-color: rgba(0, 0, 0, 0); }
+  100% { background-color: rgba(0, 0, 0, 1); }
+}
 #screen-game, #screen-placing { pointer-events: none; }
 #screen-game *, #screen-placing * { pointer-events: auto; }
 .board-wrapper { pointer-events: none; }
@@ -123,7 +129,22 @@ body::before {
   border-radius: var(--radius); border: 1px solid var(--border-color);
 }
 .room-code-label { font-size: 0.85rem; color: var(--text-secondary); }
-.room-code-value { font-size: 1.5rem; font-weight: 800; letter-spacing: 5px; color: var(--accent-gold); }
+.room-code-value {
+  font-size: 1.5rem; font-weight: 800; letter-spacing: 5px; color: var(--accent-gold);
+  min-width: 120px; display: inline-block;
+  transition: all 0.3s ease;
+}
+.room-code-value.censored {
+  color: var(--text-muted);
+  letter-spacing: 8px;
+}
+#btn-toggle-code {
+  transition: all 0.3s ease;
+}
+#btn-toggle-code:hover {
+  transform: scale(1.2);
+  filter: drop-shadow(0 0 6px rgba(255,200,0,0.5));
+}
 .player-list { display: flex; flex-direction: column; gap: 10px; margin: 20px 0; max-height: 300px; overflow-y: auto; }
 .player-item {
   display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-radius: var(--radius-sm);
@@ -133,20 +154,78 @@ body::before {
 .player-color-dot { width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0; }
 .player-item-name { flex: 1; text-align: left; font-weight: 600; }
 .player-item-host { font-size: 0.75rem; color: var(--accent-gold); background: rgba(255,200,0,0.15); padding: 3px 8px; border-radius: 4px; }
+/* Kick button */
+.btn-kick {
+  background: rgba(200,30,30,0.15); border: 1px solid rgba(200,30,30,0.3);
+  color: var(--accent-red-bright); font-size: 0.7rem; font-weight: 600;
+  padding: 4px 10px; border-radius: 4px; cursor: pointer;
+  font-family: var(--font-body);
+  transition: all 0.3s ease; white-space: nowrap;
+}
+.btn-kick:hover {
+  background: rgba(200,30,30,0.35); border-color: var(--accent-red-bright);
+  box-shadow: 0 0 12px rgba(200,30,30,0.3); transform: scale(1.05);
+}
 .waiting-footer { margin-top: 20px; }
 .waiting-hint { color: var(--text-muted); font-size: 0.85rem; margin-bottom: 16px; }
+.waiting-footer-buttons {
+  display: flex; flex-direction: column; align-items: center; gap: 12px;
+}
+/* Leave button */
+.btn-leave {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 10px 24px; border: 1px solid var(--border-color); border-radius: var(--radius-sm);
+  background: rgba(40,22,14,0.8); color: var(--text-secondary);
+  font-family: var(--font-body); font-size: 0.9rem; font-weight: 500;
+  cursor: pointer; transition: all 0.3s ease;
+}
+.btn-leave:hover {
+  border-color: var(--accent-red); color: var(--accent-red-bright);
+  box-shadow: 0 0 15px rgba(200,30,30,0.25); transform: translateY(-2px);
+  background: rgba(200,30,30,0.1);
+}
 
 /* --- CHOICE OVERLAY --- */
 .choice-overlay { position: fixed; inset: 0; background: rgba(5,2,2,0.6); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; z-index: 20; animation: fadeIn 0.3s ease; }
 .choice-overlay.hidden { display: none !important; }
 .choice-options { display: flex; align-items: center; justify-content: center; gap: 60px; }
-.choice-option { display: flex; flex-direction: column; align-items: center; gap: 16px; cursor: pointer; transition: all 0.4s ease; }
-.choice-option:hover { transform: translateY(-8px) scale(1.05); }
+.choice-option { display: flex; flex-direction: column; align-items: center; gap: 16px; cursor: pointer; transition: all 0.4s ease; position: relative; }
+.choice-option:hover { transform: translateY(-8px) scale(1.05) !important; }
 .choice-option-visual { width: 180px; height: 220px; display: flex; align-items: center; justify-content: center; }
 .choice-option-visual img { max-width: 100%; max-height: 100%; object-fit: contain; filter: drop-shadow(0 10px 30px rgba(0,0,0,0.6)); }
 .choice-or { font-family: var(--font-display); font-size: 2rem; color: var(--text-secondary); text-shadow: 0 0 10px rgba(0,0,0,0.8); }
 .choice-btn { padding: 14px 40px; background: rgba(40,22,14,0.9); border: 2px solid var(--border-color); border-radius: var(--radius); color: var(--text-primary); font-family: var(--font-display); font-size: 1.3rem; letter-spacing: 2px; cursor: pointer; transition: all 0.3s ease; box-shadow: 0 5px 15px rgba(0,0,0,0.5); }
-.choice-btn:hover { border-color: var(--accent-gold); box-shadow: 0 0 25px rgba(255,200,0,0.3); transform: translateY(-2px); }
+.choice-option:hover .choice-btn { border-color: var(--accent-gold); box-shadow: 0 0 25px rgba(255,200,0,0.4); }
+.choice-btn:hover { transform: translateY(-2px) scale(1.05); }
+
+/* İyi kart şansı göstergesi */
+.good-card-chance {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  margin-top: 10px;
+  font-family: var(--font-body);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  color: var(--text-muted);
+  background: rgba(10,5,2,0.7);
+  padding: 5px 14px;
+  border-radius: 20px;
+  border: 1px solid rgba(255,255,255,0.08);
+  transition: all 0.5s ease;
+  text-shadow: 0 0 8px currentColor;
+}
+.good-card-chance .chance-value {
+  font-weight: 800;
+  font-size: 0.95rem;
+  transition: color 0.5s ease;
+}
+.good-card-chance.chance-high { color: var(--accent-green); border-color: rgba(68,204,102,0.25); }
+.good-card-chance.chance-mid { color: var(--accent-gold); border-color: rgba(255,204,0,0.2); }
+.good-card-chance.chance-low { color: var(--accent-red-bright); border-color: rgba(255,51,68,0.2); }
 
 /* Animasyonlar: Sağdan Soldan Gelme */
 .slide-from-left { animation: slideLeftIn 0.8s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
@@ -176,6 +255,7 @@ body::before {
   border-color: var(--accent-gold) !important;
   box-shadow: 0 0 25px rgba(255,200,0,0.4) !important;
   opacity: 1 !important;
+  transform: scale(1.05) !important;
 }
 
 /* --- TURN ANNOUNCEMENT OVERLAY --- */
@@ -438,6 +518,20 @@ body::before {
 .card-face.good { border-left: 4px solid var(--accent-green); padding-left: 16px; }
 .card-face.bad { border-left: 4px solid var(--accent-red-bright); padding-left: 16px; }
 
+#btn-close-card {
+  position: relative;
+  z-index: 1000;
+  pointer-events: auto;
+}
+
+/* Kart modal bekleme yazısı (seyirciler için) */
+.card-wait-label {
+  color: var(--text-muted); font-size: 0.85rem; font-weight: 500;
+  padding: 8px 16px; margin-top: 4px;
+  animation: waitPulse 1.5s ease-in-out infinite;
+}
+@keyframes waitPulse { 0%,100%{opacity:0.5} 50%{opacity:1} }
+
 .scan-overlay-text {
   position: fixed; bottom: 100px; left: 50%; transform: translateX(-50%);
   background: var(--accent-red); color: white; padding: 12px 24px;
@@ -488,7 +582,17 @@ body::before {
 }
 
 /* --- GAME OVER --- */
-.gameover-container { text-align: center; padding: 20px; }
+.gameover-container { 
+  text-align: center; 
+  padding: 20px; 
+  opacity: 0;
+  animation: contentFadeIn 2s ease 1s forwards;
+}
+
+@keyframes contentFadeIn {
+  0% { opacity: 0; transform: scale(0.9); }
+  100% { opacity: 1; transform: scale(1); }
+}
 .trophy { font-size: 5rem; animation: trophyBounce 1s ease infinite; }
 @keyframes trophyBounce { 0%,100%{transform:translateY(0) rotate(0)} 25%{transform:translateY(-15px) rotate(-5deg)} 75%{transform:translateY(-15px) rotate(5deg)} }
 #winner-text { font-family: var(--font-display); font-size: 2.5rem; color: var(--accent-gold); margin: 16px 0 8px; }
@@ -515,6 +619,93 @@ body::before {
 
 .shake { animation: shakeAnim 0.5s ease; }
 @keyframes shakeAnim { 0%,100%{transform:translateX(0)} 20%{transform:translateX(-8px)} 40%{transform:translateX(8px)} 60%{transform:translateX(-5px)} 80%{transform:translateX(5px)} }
+
+.jumpscare-shake {
+  animation: jumpscareAnim 0.8s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes jumpscareAnim {
+  0% { transform: translate(25px, 25px) rotate(2deg) scale(1.15); filter: brightness(1.8) contrast(2.0) sepia(1) hue-rotate(-50deg) saturate(4) blur(4px); }
+  10% { transform: translate(-30px, -20px) rotate(-2deg) scale(1.15); filter: brightness(1.2) contrast(1.2) blur(2px); }
+  20% { transform: translate(-25px, 30px) rotate(3deg) scale(1.15); filter: brightness(1.8) contrast(2.0) sepia(1) hue-rotate(-50deg) saturate(4) blur(5px); }
+  30% { transform: translate(30px, 20px) rotate(-1deg) scale(1.15); filter: brightness(1.0) contrast(1.0) blur(0px); }
+  40% { transform: translate(20px, -30px) rotate(2deg) scale(1.1); filter: blur(3px); }
+  50% { transform: translate(-25px, 20px) rotate(-3deg) scale(1.1); filter: blur(1px); }
+  60% { transform: translate(-20px, 25px) rotate(1deg) scale(1.1); filter: blur(4px); }
+  70% { transform: translate(30px, 15px) rotate(-2deg) scale(1.1); filter: blur(0px); }
+  80% { transform: translate(-15px, -20px) rotate(2deg) scale(1.1); filter: blur(2px); }
+  90% { transform: translate(20px, 15px) rotate(-1deg) scale(1.1); filter: blur(1px); }
+  100% { transform: translate(0, 0) rotate(0) scale(1); filter: none; }
+}
+
+/* --- JUMPSCARE FULLSCREEN OVERLAY --- */
+.jumpscare-overlay {
+  position: fixed; inset: 0; z-index: 999;
+  background: radial-gradient(ellipse at center, rgba(120,0,0,0.95) 0%, rgba(0,0,0,0.98) 70%);
+  display: flex; align-items: center; justify-content: center;
+  pointer-events: none;
+  perspective: 1200px; /* 3D derinlik hissi için */
+}
+.jumpscare-overlay.hidden { display: none !important; }
+.jumpscare-spider-img {
+  width: 150vw; /* Ekranı tamamen kaplasın ve taşsın */
+  height: 150vh;
+  object-fit: contain;
+  filter: drop-shadow(0 50px 100px rgba(0,0,0,0.9)) drop-shadow(0 0 80px rgba(255,0,0,0.8));
+  will-change: transform, filter, opacity;
+}
+.jumpscare-overlay.jumpscare-active {
+  animation: jumpscareOverlayIn 0.15s ease-out forwards;
+}
+.jumpscare-overlay.jumpscare-active .jumpscare-spider-img {
+  animation: jumpscareSpiderZoom 1.2s cubic-bezier(0.1, 1.5, 0.4, 1) forwards;
+}
+@keyframes jumpscareOverlayIn {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes jumpscareSpiderZoom {
+  0% { 
+    transform: translateZ(-2000px) scale(0.1) rotateX(60deg) rotateY(-30deg); 
+    opacity: 0; 
+    filter: blur(50px) brightness(0.5); 
+  }
+  15% { 
+    transform: translateZ(300px) scale(1.8) rotateX(-15deg) rotateY(15deg); 
+    opacity: 1; 
+    filter: blur(0px) brightness(2.0) contrast(1.5); 
+  }
+  30% { 
+    transform: translateZ(50px) scale(1.3) rotateX(10deg) rotateY(-10deg); 
+    filter: blur(5px) brightness(1.2); 
+  }
+  45% { 
+    transform: translateZ(150px) scale(1.5) rotateX(-5deg) rotateY(5deg); 
+    filter: blur(0px) brightness(1.5); 
+  }
+  100% { 
+    transform: translateZ(100px) scale(1.4) rotateX(0deg) rotateY(0deg); 
+    filter: blur(0px) brightness(1.0); 
+  }
+}
+
+/* Jumpscare ekran sallantısı — overlay aktifken body'ye eklenir */
+.jumpscare-screen-shake {
+  animation: jumpscareScreenShake 1.2s cubic-bezier(0.36, 0.07, 0.19, 0.97) both !important;
+}
+@keyframes jumpscareScreenShake {
+  0%   { transform: translate(60px, 60px) rotate(6deg) scale(1.15); filter: contrast(1.5) saturate(2); }
+  10%  { transform: translate(-70px, -50px) rotate(-7deg) scale(1.15); filter: invert(0.2) blur(2px); }
+  20%  { transform: translate(-60px, 70px) rotate(5deg) scale(1.15); filter: contrast(2.0) sepia(0.5); }
+  30%  { transform: translate(70px, 50px) rotate(-6deg) scale(1.15); filter: blur(0); }
+  40%  { transform: translate(50px, -70px) rotate(7deg) scale(1.15); }
+  50%  { transform: translate(-60px, 50px) rotate(-5deg) scale(1.1); }
+  60%  { transform: translate(-50px, 60px) rotate(4deg) scale(1.1); }
+  70%  { transform: translate(70px, 40px) rotate(-6deg) scale(1.1); }
+  80%  { transform: translate(-40px, -50px) rotate(5deg) scale(1.05); }
+  90%  { transform: translate(50px, 40px) rotate(-4deg) scale(1.05); }
+  100% { transform: translate(0, 0) rotate(0) scale(1); filter: none; }
+}
 
 @media (max-width: 600px) {
   #game-title { font-size: 2rem; }

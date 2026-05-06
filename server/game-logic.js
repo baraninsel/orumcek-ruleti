@@ -24,11 +24,11 @@ const CARD_TYPES = {
 
 // İyi kartların kendi aralarındaki ağırlıkları (toplam 100)
 const GOOD_CARD_WEIGHTS = [
-  { card: CARD_TYPES.SKIP_TURN,      weight: 25 }, // %25 — yaygın
-  { card: CARD_TYPES.REVERSE,        weight: 20 }, // %20
-  { card: CARD_TYPES.EXTRA_LIFE,     weight: 20 }, // %20
-  { card: CARD_TYPES.PICK_FOR_OTHER, weight: 20 }, // %20
-  { card: CARD_TYPES.SCAN_3X3,       weight: 15 }, // %15 — nadir
+  { card: CARD_TYPES.SKIP_TURN,      weight: 30 }, // %30 — yaygın
+  { card: CARD_TYPES.REVERSE,        weight: 25 }, // %25
+  { card: CARD_TYPES.EXTRA_LIFE,     weight: 5  }, // %5  — çok nadir, oyun başına maks 1 kez
+  { card: CARD_TYPES.PICK_FOR_OTHER, weight: 22 }, // %22
+  { card: CARD_TYPES.SCAN_3X3,       weight: 18 }, // %18
 ];
 
 // Kötü kartların kendi aralarındaki ağırlıkları (toplam 100)
@@ -51,10 +51,15 @@ function weightedRandomPick(weightedItems) {
 }
 
 // Dinamik olasılıkla kart çek
-function drawDynamicCard(goodChance) {
+// extraLifeUsed: true ise Ekstra Can kartı havuzdan çıkarılır
+function drawDynamicCard(goodChance, extraLifeUsed) {
   const roll = Math.random() * 100;
   if (roll < goodChance) {
-    return weightedRandomPick(GOOD_CARD_WEIGHTS);
+    // Ekstra Can zaten kullanıldıysa havuzdan çıkar
+    const pool = extraLifeUsed
+      ? GOOD_CARD_WEIGHTS.filter(w => w.card.id !== 'extra-life')
+      : GOOD_CARD_WEIGHTS;
+    return weightedRandomPick(pool);
   } else {
     return weightedRandomPick(BAD_CARD_WEIGHTS);
   }
@@ -93,9 +98,44 @@ class GameRoom {
     this.goodCardChance = 52; // Dinamik iyi kart olasılığı (%)
     this.pendingAction = null; // { type: 'open-cups', remaining: N } | { type: 'full-row' } | { type: 'scan-3x3' } | { type: 'pick-for-other' } | { type: 'open-2x2' }
     this.scanResults = []; // { cupIndex, count } — herkesin gördüğü tarama sonuçları
+    this.extraLifeUsed = false; // Ekstra Can kartı oyun başına sadece 1 kez gelebilir
     this.winner = null;
+    this.pendingCardAcknowledge = null; // { playerId, advanceTurn } — Kartı onayla (Tamam) butonunu bekleme durumu
+
+    // Oyuncu seçim durumu — bardak açma sadece seçim yapıldıktan sonra mümkün
+    this.playerHasChosen = false; // Aktif oyuncu bardak/kart seçimi yaptı mı?
+
+    // Animasyon kilidi — bardak açılırken yeni hamle yapılmasını engeller
+    this.animationLock = false;
+    this.animationLockTimer = null;
 
     this.addPlayer(hostId, hostName);
+  }
+
+  // --- ANİMASYON KİLİDİ ---
+
+  lockAnimation(durationMs) {
+    this.animationLock = true;
+    // Önceki timer varsa temizle
+    if (this.animationLockTimer) {
+      clearTimeout(this.animationLockTimer);
+    }
+    // Güvenlik: Belirtilen süre sonunda kilidi otomatik aç
+    this.animationLockTimer = setTimeout(() => {
+      this.unlockAnimation();
+    }, durationMs);
+  }
+
+  unlockAnimation() {
+    this.animationLock = false;
+    if (this.animationLockTimer) {
+      clearTimeout(this.animationLockTimer);
+      this.animationLockTimer = null;
+    }
+  }
+
+  isLocked() {
+    return this.animationLock;
   }
 
   // --- OYUNCU YÖNETİMİ ---
@@ -118,6 +158,8 @@ class GameRoom {
       eliminated: false,
       color: colors[playerIndex],
       index: playerIndex,
+      voiceData: null,
+      hasVoice: false,
     });
 
     return { success: true, playerIndex };
@@ -139,7 +181,18 @@ class GameRoom {
       // Oyun sırasında ayrılan oyuncu elenir
       this.players[idx].eliminated = true;
       this.players[idx].health = 0;
+      
+      // Bekleyen kart veya görev varsa ve ayrılan oyuncuya aitse temizle
+      if (this.pendingCardAcknowledge && this.pendingCardAcknowledge.playerId === playerId) {
+        this.pendingCardAcknowledge = null;
+      }
+      if (this.pendingAction && this.pendingAction.targetPlayerId === playerId) {
+         // Eğer başkası için seçilen oyuncu ayrıldıysa
+         this.pendingAction = null;
+      }
+      
       if (this.getCurrentPlayer() && this.getCurrentPlayer().id === playerId) {
+        this.pendingAction = null; // Kendi sırasındayken ayrılırsa görevleri iptal et
         this.advanceTurn();
       }
     }
@@ -208,6 +261,7 @@ class GameRoom {
       ownerId: player.id,
       ownerName: player.name,
       ownerColor: player.color,
+      voiceData: player.voiceData,
     });
 
     // Tüm oyuncular yerleştirdi mi kontrol et
@@ -233,6 +287,12 @@ class GameRoom {
 
   flipCup(playerId, cupIndex) {
     if (this.phase !== 'playing') return { success: false, error: 'Oyun aşamasında değilsin' };
+    if (this.isLocked()) return { success: false, error: 'Animasyon devam ediyor, bekle!' };
+
+    // Oyuncu henüz seçim yapmadıysa VE bardak açmasını gerektiren pending action yoksa, engelle
+    if (!this.playerHasChosen && !this.pendingAction) {
+      return { success: false, error: 'Önce seçim yapmalısın (Bardak veya Ambalaj)' };
+    }
 
     const currentPlayer = this.getCurrentPlayer();
     if (!currentPlayer || currentPlayer.id !== playerId) {
@@ -305,6 +365,7 @@ class GameRoom {
   // Full Row — satır veya sütundaki tüm bardakları aç
   flipFullRow(playerId, cupIndex) {
     if (this.phase !== 'playing') return { success: false, error: 'Oyun aşamasında değilsin' };
+    if (this.isLocked()) return { success: false, error: 'Animasyon devam ediyor, bekle!' };
     if (!this.pendingAction || this.pendingAction.type !== 'full-row') {
       return { success: false, error: 'Full Row kartın yok' };
     }
@@ -385,6 +446,7 @@ class GameRoom {
 
   drawCard(playerId) {
     if (this.phase !== 'playing') return { success: false, error: 'Oyun aşamasında değilsin' };
+    if (this.isLocked()) return { success: false, error: 'Animasyon devam ediyor, bekle!' };
 
     const currentPlayer = this.getCurrentPlayer();
     if (!currentPlayer || currentPlayer.id !== playerId) {
@@ -395,8 +457,8 @@ class GameRoom {
       return { success: false, error: 'Önce mevcut kartının etkisini tamamla' };
     }
 
-    // Dinamik olasılıkla kart çek
-    const card = drawDynamicCard(this.goodCardChance);
+    // Dinamik olasılıkla kart çek (Ekstra Can zaten geldiyse havuzdan düşer)
+    const card = drawDynamicCard(this.goodCardChance, this.extraLifeUsed);
 
     // Olasılığı güncelle
     if (card.type === 'good') {
@@ -418,35 +480,32 @@ class GameRoom {
     // Kart etkisini uygula
     switch (card.id) {
       case 'skip-turn':
-        this.advanceTurn();
+        this.pendingCardAcknowledge = { playerId: playerId, advanceTurn: true };
         result.effect = 'Turun geçti!';
-        result.nextPlayer = this.getCurrentPlayer();
-        result.currentPlayerIndex = this.currentPlayerIndex;
         break;
 
       case 'extra-life':
         currentPlayer.health++;
+        this.extraLifeUsed = true; // Bir daha gelmesin
         result.effect = `+1 can! Şu an ${currentPlayer.health} ❤️`;
-        this.advanceTurn();
-        result.nextPlayer = this.getCurrentPlayer();
-        result.currentPlayerIndex = this.currentPlayerIndex;
+        this.pendingCardAcknowledge = { playerId: playerId, advanceTurn: true };
         break;
 
       case 'reverse':
         this.turnDirection *= -1;
         result.effect = `Yön değişti! ${this.turnDirection === 1 ? '→ Saat yönü' : '← Saat yönü tersi'}`;
-        this.advanceTurn();
-        result.nextPlayer = this.getCurrentPlayer();
-        result.currentPlayerIndex = this.currentPlayerIndex;
+        this.pendingCardAcknowledge = { playerId: playerId, advanceTurn: true };
         break;
 
       case 'scan-3x3':
         this.pendingAction = { type: 'scan-3x3' };
+        this.pendingCardAcknowledge = { playerId: playerId, advanceTurn: false };
         result.effect = 'Bir bardak seç ve 3×3 alanı tara!';
         break;
 
       case 'pick-for-other':
         this.pendingAction = { type: 'pick-for-other' };
+        this.pendingCardAcknowledge = { playerId: playerId, advanceTurn: false };
         result.effect = 'Bir oyuncu seç, onun için bardak açacaksın!';
         result.otherPlayers = this.getAlivePlayers()
           .filter(p => p.id !== playerId)
@@ -455,21 +514,25 @@ class GameRoom {
 
       case 'open-2':
         this.pendingAction = { type: 'open-cups', remaining: 2 };
+        this.pendingCardAcknowledge = { playerId: playerId, advanceTurn: false };
         result.effect = '2 bardak açmak zorundasın!';
         break;
 
       case 'open-4':
         this.pendingAction = { type: 'open-cups', remaining: 4 };
+        this.pendingCardAcknowledge = { playerId: playerId, advanceTurn: false };
         result.effect = '4 bardak açmak zorundasın!';
         break;
 
       case 'full-row':
         this.pendingAction = { type: 'full-row' };
+        this.pendingCardAcknowledge = { playerId: playerId, advanceTurn: false };
         result.effect = 'Bir bardağa tıkla — satır veya sütun açılacak!';
         break;
 
       case 'open-2x2':
         this.pendingAction = { type: 'open-2x2' };
+        this.pendingCardAcknowledge = { playerId: playerId, advanceTurn: false };
         result.effect = 'Bir bardağa tıkla — 2×2 blok açılacak!';
         break;
     }
@@ -478,8 +541,21 @@ class GameRoom {
     return result;
   }
 
-  // 3×3 Tarama
+  // --- KART ONAYLAMA ---
+  acknowledgeCard(playerId) {
+    if (!this.pendingCardAcknowledge) return { success: false, error: 'Onaylanacak kart yok' };
+    if (this.pendingCardAcknowledge.playerId !== playerId) return { success: false, error: 'Senin kartın değil' };
+
+    if (this.pendingCardAcknowledge.advanceTurn) {
+      this.advanceTurn();
+    }
+    this.pendingCardAcknowledge = null;
+    return { success: true };
+  }
+
+  // 3×3 Tarama — tıklanan bardak her zaman merkez, etrafındaki bardaklar taranır
   scan3x3(playerId, cupIndex) {
+    if (this.isLocked()) return { success: false, error: 'Animasyon devam ediyor, bekle!' };
     if (!this.pendingAction || this.pendingAction.type !== 'scan-3x3') {
       return { success: false, error: 'Tarama kartın yok' };
     }
@@ -495,7 +571,7 @@ class GameRoom {
     const centerRow = targetCup.row;
     const centerCol = targetCup.col;
 
-    // 3×3 alandaki örümcek sayısını hesapla
+    // 3×3 alandaki örümcek sayısını hesapla (merkez = tıklanan bardak)
     let spiderCount = 0;
     for (let r = centerRow - 1; r <= centerRow + 1; r++) {
       for (let c = centerCol - 1; c <= centerCol + 1; c++) {
@@ -529,6 +605,7 @@ class GameRoom {
   // --- BAŞKASI İÇİN BARDAK SEÇ ---
 
   pickForOther(playerId, targetPlayerId) {
+    if (this.isLocked()) return { success: false, error: 'Animasyon devam ediyor, bekle!' };
     if (!this.pendingAction || this.pendingAction.type !== 'pick-for-other') {
       return { success: false, error: 'Başkası için seçim kartın yok' };
     }
@@ -560,6 +637,7 @@ class GameRoom {
 
   // Başkası için bardak açma
   flipCupForOther(playerId, cupIndex) {
+    if (this.isLocked()) return { success: false, error: 'Animasyon devam ediyor, bekle!' };
     if (!this.pendingAction || this.pendingAction.type !== 'open-cups-for-other') {
       return { success: false, error: 'Başkası için seçim modunda değilsin' };
     }
@@ -621,9 +699,11 @@ class GameRoom {
   }
 
   // --- 2×2 BLOK AÇMA ---
+  // Tıklanan bardağı içeren en iyi 2×2 bloğu bulur (en çok açılmamış bardağa sahip olan)
 
   flip2x2(playerId, cupIndex) {
     if (this.phase !== 'playing') return { success: false, error: 'Oyun aşamasında değilsin' };
+    if (this.isLocked()) return { success: false, error: 'Animasyon devam ediyor, bekle!' };
     if (!this.pendingAction || this.pendingAction.type !== 'open-2x2') {
       return { success: false, error: '2×2 kartın yok' };
     }
@@ -636,19 +716,48 @@ class GameRoom {
     const targetCup = this.cups[cupIndex];
     if (!targetCup) return { success: false, error: 'Geçersiz bardak' };
 
-    const startRow = targetCup.row;
-    const startCol = targetCup.col;
+    const clickedRow = targetCup.row;
+    const clickedCol = targetCup.col;
 
-    // 2×2 bloktaki bardakları topla (sınır kontrolü ile)
-    const blockCups = [];
-    for (let r = startRow; r <= Math.min(startRow + 1, 4); r++) {
-      for (let c = startCol; c <= Math.min(startCol + 1, 6); c++) {
-        const idx = r * 7 + c;
-        if (!this.cups[idx].isOpen) {
-          blockCups.push(this.cups[idx]);
+    // Tıklanan bardağı içeren tüm olası 2×2 bloklarının sol-üst köşelerini bul
+    // Bir 2×2 blok (topRow, topCol) köşesinden başlar ve (topRow+1, topCol+1) köşesinde biter
+    // Tıklanan bardak bu bloğun içinde olmalı: topRow <= clickedRow <= topRow+1 VE topCol <= clickedCol <= topCol+1
+    const possibleOrigins = [];
+    for (let dr = 0; dr <= 1; dr++) {
+      for (let dc = 0; dc <= 1; dc++) {
+        const topRow = clickedRow - dr;
+        const topCol = clickedCol - dc;
+        // Sınır kontrolü: sol-üst köşe geçerli mi ve blok tahtaya sığıyor mu?
+        if (topRow >= 0 && topRow + 1 <= 4 && topCol >= 0 && topCol + 1 <= 6) {
+          possibleOrigins.push({ topRow, topCol });
         }
       }
     }
+
+    // Her olası blok için açılmamış bardak sayısını hesapla, en iyisini seç
+    let bestBlock = null;
+    let bestUnopenedCount = -1;
+
+    for (const origin of possibleOrigins) {
+      const cupsInBlock = [];
+      let unopenedCount = 0;
+      for (let r = origin.topRow; r <= origin.topRow + 1; r++) {
+        for (let c = origin.topCol; c <= origin.topCol + 1; c++) {
+          const idx = r * 7 + c;
+          cupsInBlock.push(this.cups[idx]);
+          if (!this.cups[idx].isOpen) {
+            unopenedCount++;
+          }
+        }
+      }
+      if (unopenedCount > bestUnopenedCount) {
+        bestUnopenedCount = unopenedCount;
+        bestBlock = cupsInBlock;
+      }
+    }
+
+    // Sadece açılmamış bardakları aç
+    const blockCups = bestBlock.filter(c => !c.isOpen);
 
     if (blockCups.length === 0) {
       return { success: false, error: 'Bu alanda açılacak bardak yok' };
@@ -707,6 +816,9 @@ class GameRoom {
     const alive = this.getAlivePlayers();
     if (alive.length <= 1) return;
 
+    // Yeni tur başlarken seçim durumunu sıfırla
+    this.playerHasChosen = false;
+
     let safety = 0;
     do {
       this.currentPlayerIndex += this.turnDirection;
@@ -738,6 +850,30 @@ class GameRoom {
     return null;
   }
 
+  returnToLobby() {
+    this.phase = 'lobby';
+    this.cups = [];
+    this.currentPlayerIndex = 0;
+    this.turnDirection = 1;
+    this.goodCardChance = 52;
+    this.pendingAction = null;
+    this.scanResults = [];
+    this.extraLifeUsed = false;
+    this.winner = null;
+    this.pendingCardAcknowledge = null;
+    this.playerHasChosen = false;
+
+    // Reset players
+    this.players.forEach(p => {
+      p.health = 3;
+      p.spiders = [];
+      p.placedCount = 0;
+      p.eliminated = false;
+    });
+
+    return { success: true };
+  }
+
   // --- DURUM GETİRME (Filtrelenmiş) ---
 
   getStateForPlayer(playerId) {
@@ -758,6 +894,7 @@ class GameRoom {
         index: p.index,
         placedCount: p.placedCount,
         isCurrentPlayer: currentPlayer ? p.id === currentPlayer.id : false,
+        hasVoice: p.hasVoice,
       })),
       cups: this.cups.map(c => ({
         index: c.index,
@@ -771,6 +908,10 @@ class GameRoom {
       currentPlayerIndex: this.currentPlayerIndex,
       turnDirection: this.turnDirection,
       pendingAction: this.pendingAction,
+      pendingCardAcknowledge: this.pendingCardAcknowledge ? {
+        playerId: this.pendingCardAcknowledge.playerId,
+        advanceTurn: this.pendingCardAcknowledge.advanceTurn,
+      } : null,
       scanResults: this.scanResults,
       winner: this.winner ? { id: this.winner.id, name: this.winner.name, color: this.winner.color } : null,
       myId: playerId,

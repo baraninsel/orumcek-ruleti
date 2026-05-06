@@ -86,6 +86,122 @@ io.on('connection', (socket) => {
     console.log(`👤 ${playerName} odaya katıldı: ${code}`);
   });
 
+  // --- ODADAN AYRIL ---
+  socket.on('leave-room', () => {
+    const info = socketToRoom.get(socket.id);
+    if (!info) {
+      console.log(`[DEBUG] leave-room: socketToRoom bilgisi bulunamadı: ${socket.id}`);
+      return;
+    }
+
+    const roomCode = info.roomCode;
+    const room = rooms.get(roomCode);
+    if (!room) {
+      console.log(`[DEBUG] leave-room: oda bulunamadı: ${roomCode}`);
+      return;
+    }
+
+    console.log(`🚪 Oyuncu ayrılıyor: ${socket.id} (Oda: ${roomCode}, Oyuncu sayısı: ${room.players.length})`);
+
+    // Önce oyuncuyu odadan çıkar
+    room.removePlayer(socket.id);
+    socketToRoom.delete(socket.id);
+    socket.leave(roomCode);
+
+    // Oda boşsa sil, değilse kalan oyunculara güncel durumu gönder
+    if (room.players.length === 0) {
+      rooms.delete(roomCode);
+      console.log(`🗑️ Oda silindi: ${roomCode}`);
+    } else {
+      console.log(`[DEBUG] leave-room: kalan oyuncular: ${room.players.map(p => p.name).join(', ')}`);
+      broadcastState(roomCode);
+    }
+  });
+
+  // --- SES KAYDET ---
+  socket.on('save-voice', ({ audioData, filterType }) => {
+    const info = socketToRoom.get(socket.id);
+    if (!info) return;
+
+    const room = rooms.get(info.roomCode);
+    if (!room) return;
+
+    const player = room.getPlayer(socket.id);
+    if (player) {
+      player.voiceData = { audioData, filterType };
+      player.hasVoice = true;
+      broadcastState(info.roomCode);
+      console.log(`🎙️ Ses kaydedildi: ${player.name} (Filtre: ${filterType})`);
+    }
+  });
+
+  // --- OYUNCU AT (sadece host) ---
+  socket.on('kick-player', ({ targetPlayerId }) => {
+    const info = socketToRoom.get(socket.id);
+    if (!info) {
+      console.log(`[DEBUG] kick-player: socketToRoom bilgisi bulunamadı: ${socket.id}`);
+      return;
+    }
+
+    const roomCode = info.roomCode;
+    const room = rooms.get(roomCode);
+    if (!room) {
+      console.log(`[DEBUG] kick-player: oda bulunamadı: ${roomCode}`);
+      return;
+    }
+
+    // Sadece host atabilir
+    if (room.hostId !== socket.id) {
+      socket.emit('error-msg', { message: 'Sadece oda sahibi oyuncu atabilir' });
+      return;
+    }
+
+    // Sadece lobi aşamasında atma yapılabilir
+    if (room.phase !== 'lobby') {
+      socket.emit('error-msg', { message: 'Oyun sırasında oyuncu atılamaz' });
+      return;
+    }
+
+    // Kendini atamaz
+    if (targetPlayerId === socket.id) {
+      socket.emit('error-msg', { message: 'Kendini atamazsın' });
+      return;
+    }
+
+    const targetPlayer = room.getPlayer(targetPlayerId);
+    if (!targetPlayer) {
+      console.log(`[DEBUG] kick-player: hedef oyuncu bulunamadı: ${targetPlayerId}`);
+      console.log(`[DEBUG] kick-player: mevcut oyuncular: ${room.players.map(p => p.id).join(', ')}`);
+      socket.emit('error-msg', { message: 'Oyuncu bulunamadı' });
+      return;
+    }
+
+    const playerName = targetPlayer.name;
+    console.log(`❌ Oyuncu atılıyor: ${playerName} (${targetPlayerId}) — Oda: ${roomCode}`);
+
+    // ÖNCE atılan oyuncuya bildirim gönder (henüz odada)
+    const targetSocket = io.sockets.sockets.get(targetPlayerId);
+    if (targetSocket) {
+      targetSocket.emit('kicked');
+      console.log(`[DEBUG] kick-player: 'kicked' event gönderildi: ${targetPlayerId}`);
+    } else {
+      console.log(`[DEBUG] kick-player: hedef socket bulunamadı: ${targetPlayerId}`);
+    }
+
+    // Oyuncuyu odadan çıkar
+    room.removePlayer(targetPlayerId);
+    socketToRoom.delete(targetPlayerId);
+    if (targetSocket) {
+      targetSocket.leave(roomCode);
+    }
+
+    // Kalan oyunculara bildir
+    io.to(roomCode).emit('player-kicked', { playerName });
+    broadcastState(roomCode);
+
+    console.log(`✅ ${playerName} lobiden atıldı (Oda: ${roomCode}, Kalan: ${room.players.length})`);
+  });
+
   // --- OYUNU BAŞLAT (sadece host) ---
   socket.on('start-game', () => {
     const info = socketToRoom.get(socket.id);
@@ -107,6 +223,33 @@ io.on('connection', (socket) => {
 
     broadcastState(info.roomCode);
     console.log(`🎮 Oyun başladı: ${info.roomCode}`);
+  });
+
+  // --- YENİDEN OYNA (sadece host) ---
+  socket.on('play-again', () => {
+    console.log(`🔄 play-again event alındı: socket=${socket.id}`);
+    const info = socketToRoom.get(socket.id);
+    if (!info) {
+      console.log('🔄 play-again: socketToRoom bulunamadı');
+      return;
+    }
+
+    const room = rooms.get(info.roomCode);
+    if (!room) {
+      console.log('🔄 play-again: room bulunamadı');
+      return;
+    }
+
+    if (room.hostId !== socket.id) {
+      console.log(`🔄 play-again: host değil. hostId=${room.hostId}, socketId=${socket.id}`);
+      socket.emit('error-msg', { message: 'Sadece oda sahibi yeniden başlatabilir' });
+      return;
+    }
+
+    console.log(`🔄 returnToLobby çağrılıyor: ${info.roomCode}`);
+    room.returnToLobby();
+    broadcastState(info.roomCode);
+    console.log(`🔄 Oda lobiye döndü: ${info.roomCode}`);
   });
 
   // --- ÖRÜMCEK YERLEŞTİR ---
@@ -175,6 +318,7 @@ io.on('connection', (socket) => {
         data: { result, cupIndices: result.results.map(r => r.cupIndex) },
       });
       io.to(info.roomCode).emit('full-row-result', result);
+      room.lockAnimation(duration);
       broadcastState(info.roomCode);
       return;
     }
@@ -196,6 +340,7 @@ io.on('connection', (socket) => {
         data: { result, cupIndices: result.results.map(r => r.cupIndex) },
       });
       io.to(info.roomCode).emit('block-2x2-result', result);
+      room.lockAnimation(duration);
       broadcastState(info.roomCode);
       return;
     }
@@ -220,14 +365,17 @@ io.on('connection', (socket) => {
         return;
       }
 
-      const duration = result.hasSpider ? ANIMATION_DURATIONS.CUP_FLIP_SPIDER : ANIMATION_DURATIONS.CUP_FLIP;
+      const animInfo = getAnimationTypeAndDuration(result.hasSpider);
+      result.animationType = animInfo.animationType;
+
       io.to(info.roomCode).emit('timeline-event', {
         type: 'cup-flip-for-other',
         serverTime: Date.now(),
-        duration,
+        duration: animInfo.duration,
         data: { result, cupIndex },
       });
       io.to(info.roomCode).emit('cup-flipped-for-other', result);
+      room.lockAnimation(animInfo.duration);
       broadcastState(info.roomCode);
       return;
     }
@@ -238,14 +386,17 @@ io.on('connection', (socket) => {
       return;
     }
 
-    const duration = result.hasSpider ? ANIMATION_DURATIONS.CUP_FLIP_SPIDER : ANIMATION_DURATIONS.CUP_FLIP;
+    const animInfo = getAnimationTypeAndDuration(result.hasSpider);
+    result.animationType = animInfo.animationType;
+
     io.to(info.roomCode).emit('timeline-event', {
       type: 'cup-flip',
       serverTime: Date.now(),
-      duration,
+      duration: animInfo.duration,
       data: { result, cupIndex },
     });
     io.to(info.roomCode).emit('cup-flipped', result);
+    room.lockAnimation(animInfo.duration);
     broadcastState(info.roomCode);
   });
 
@@ -282,6 +433,7 @@ io.on('connection', (socket) => {
     }
 
     io.to(info.roomCode).emit('card-drawn', result);
+    // pendingCardAcknowledge durumunu istemcilere bildir
     broadcastState(info.roomCode);
   });
 
@@ -303,7 +455,49 @@ io.on('connection', (socket) => {
   socket.on('player-chose', ({ choice }) => {
     const info = socketToRoom.get(socket.id);
     if (!info) return;
+    const room = rooms.get(info.roomCode);
+    if (!room) return;
+    if (room.isLocked()) return; // Animasyon sırasında seçim yayını engelle
+    
+    // Sadece sırası olan oyuncu seçim yapabilir
+    const currentPlayer = room.getCurrentPlayer();
+    if (currentPlayer && currentPlayer.id === socket.id) {
+      room.playerHasChosen = true;
+    }
+    
     socket.to(info.roomCode).emit('player-chose', { choice });
+  });
+
+  // --- KART ONAYLANDI (sadece kartı çeken oyuncu "Tamam" basabilir) ---
+  socket.on('card-acknowledged', () => {
+    const info = socketToRoom.get(socket.id);
+    if (!info) return;
+    const room = rooms.get(info.roomCode);
+    if (!room) return;
+
+    // Sadece sırası olan oyuncu veya kartı çeken oyuncu onaylayabilir
+    const result = room.acknowledgeCard(socket.id);
+    if (!result.success) {
+      console.log(`[DEBUG] Acknowledge failed for ${socket.id}: ${result.error}`);
+      socket.emit('error-msg', { message: `Hata: ${result.error}` });
+      return;
+    }
+
+    // Herkese modalı kapat sinyali gönder
+    io.to(info.roomCode).emit('card-modal-close');
+    broadcastState(info.roomCode);
+    console.log(`📦 Kart onaylandı: ${info.roomCode}`);
+  });
+
+  // --- ANİMASYON TAMAMLANDI (İstemciden) ---
+  socket.on('animation-complete', () => {
+    const info = socketToRoom.get(socket.id);
+    if (!info) return;
+    const room = rooms.get(info.roomCode);
+    if (room) {
+      room.unlockAnimation();
+      console.log(`🔓 Animasyon kilidi açıldı: ${info.roomCode}`);
+    }
   });
 
   // --- BAĞLANTI KESİLMESİ ---
@@ -331,6 +525,47 @@ io.on('connection', (socket) => {
 // ======================================================
 // YARDIMCI FONKSİYONLAR
 // ======================================================
+
+function getAnimationTypeAndDuration(hasSpider) {
+  let animationType;
+  if (hasSpider) {
+    const roll = Math.random();
+    // Olasılıklar eski dengeli haline getirildi
+    if (roll < 0.16) animationType = 'CLASSIC';
+    else if (roll < 0.33) animationType = 'SLOW';
+    else if (roll < 0.50) animationType = 'CLASSIC_JUMPSCARE_DELAY';
+    else if (roll < 0.66) animationType = 'SLOW_JUMPSCARE_DELAY';
+    else if (roll < 0.83) animationType = 'CLASSIC_JUMPSCARE_INSTANT';
+    else animationType = 'SLOW_JUMPSCARE_INSTANT';
+  } else {
+    // Boş bardaklar için oran yarı yarıya
+    animationType = Math.random() < 0.5 ? 'CLASSIC' : 'SLOW';
+  }
+
+  const isSlowAnim = animationType.startsWith('SLOW');
+  const isDelayedJumpscare = animationType.includes('DELAY');
+  const isInstantJumpscare = animationType.includes('INSTANT');
+  
+  // Klasik 1.5s, Yavaş 4.5s (3 katı)
+  let duration = isSlowAnim ? 4500 : 1500;
+  duration += 500;
+  
+  if (hasSpider) {
+    if (isDelayedJumpscare) {
+      duration += 1000 + 2500;
+    } else if (isInstantJumpscare) {
+      duration += 2500;
+    } else {
+      duration += 3500;
+    }
+  } else {
+    duration += 1500;
+  }
+  
+  duration += 1500; // Güvenlik marjı
+
+  return { animationType, duration };
+}
 
 function broadcastState(roomCode) {
   const room = rooms.get(roomCode);
